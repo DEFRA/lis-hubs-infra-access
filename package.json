@@ -45,7 +45,7 @@
     "@defra/lis-hubs-infra-registry": "^0.15.0",
     "@defra/lis-infra-eslint-config": "^0.19.0",
     "@hapi/boom": "10.0.1",
-    "@hapi/hapi": "21.4.13",
+    "@hapi/hapi": "21.4.14",
     "@vitest/coverage-istanbul": "^5.1.1",
     "audit-ci": "^7.1.0",
     "eslint": "^10.15.0",
