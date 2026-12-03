@@ -22,6 +22,14 @@ export const SIGN_OUT_PATH = '/signout'
 // point at.
 const LEGACY_SIGN_OUT_PATH = '/auth/logout'
 
+// The error context plugin's name, which keys its route options. Must match
+// ERROR_CONTEXT_PLUGIN_NAME in @defra/lis-infra-ui-services/errors, which
+// depends on this package, so this one cannot import it. A failure on the
+// sign-out routes then shows "Sign-out requests are currently unavailable."
+// rather than the problem with the service page.
+const ERROR_CONTEXT_PLUGIN_NAME = 'lis-error-context'
+const ERROR_CONTEXT = { context: 'Sign-out requests' }
+
 /**
  * Sign out is a POST, so another site cannot sign a user out with a link or
  * an image. It is `auth: false`, so the hub-wide refusal check does not send
@@ -39,7 +47,8 @@ function createLogoutController({ buildLogoutUrl }) {
         // A failed check is a session that has already ended (no token left)
         // or a forged request: either way nothing is signed out, and the
         // user lands on the home page rather than a 403.
-        [CSRF_PLUGIN_NAME]: { failAction: (_request, h) => h.redirect('/') }
+        [CSRF_PLUGIN_NAME]: { failAction: (_request, h) => h.redirect('/') },
+        [ERROR_CONTEXT_PLUGIN_NAME]: ERROR_CONTEXT
       }
     },
     async handler(request, h) {
@@ -73,7 +82,8 @@ function createSignOutConfirmationRoute({ getLogoutOrigins }) {
     method: 'GET',
     path: SIGN_OUT_PATH,
     options: {
-      auth: false
+      auth: false,
+      plugins: { [ERROR_CONTEXT_PLUGIN_NAME]: ERROR_CONTEXT }
     },
     async handler(request, h) {
       if (!request.plugins[CSRF_PLUGIN_NAME]?.token) {

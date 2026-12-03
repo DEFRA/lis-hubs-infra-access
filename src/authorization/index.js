@@ -1,5 +1,5 @@
 export { AUTHORIZATION_VERSION, GLOBAL_CPH_SCOPE } from './constants.js'
 export { resolveAuthorization } from './roles/resolve.js'
 export { hasPermission } from './permissions/checks.js'
-export { demandPermission } from './permissions/guards.js'
+export { demandPermission, refusePermission } from './permissions/guards.js'
 export { PERMISSIONS } from './permissions/permissions.js'

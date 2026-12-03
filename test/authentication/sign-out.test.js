@@ -112,6 +112,20 @@ describe('createSignOutRoutes()', () => {
     vi.clearAllMocks()
   })
 
+  test.each(['GET', 'POST'])(
+    '%s /signout declares the context of the currently unavailable page',
+    (method) => {
+      // Arrange
+      // Act
+      const route = findRoute(method, '/signout')
+
+      // Assert
+      expect(route.options.plugins['lis-error-context']).toEqual({
+        context: 'Sign-out requests'
+      })
+    }
+  )
+
   test('sends a POST /signout that fails a CSRF check home in place of a 403', () => {
     // Arrange
     const route = findRoute('POST', '/signout')

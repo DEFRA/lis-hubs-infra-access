@@ -1,5 +1,8 @@
+/** @import { Boom as BoomError } from '@hapi/boom' */
+/** @import { Request } from '@hapi/hapi' */
 /** @import { Permission } from './permissions.js' */
 import Boom from '@hapi/boom'
+import { logger } from '@defra/lis-hubs-infra-core'
 import { hasPermission } from './checks.js'
 
 /**
@@ -25,6 +28,28 @@ export function demandPermission({ permission, getCph } = {}) {
       return h.continue
     }
 
-    return Boom.forbidden()
+    return refusePermission(request)
   }
+}
+
+/**
+ * Refuses a request that lacks a permission: logs a warning with the method,
+ * path and status (the shared logger adds the trace id) and returns a 403.
+ * Logs no user details or query string.
+ * @param {Request} request - The refused request.
+ * @returns {BoomError} A Boom 403.
+ */
+export function refusePermission(request) {
+  logger.warn(
+    {
+      http: {
+        request: { method: request.method },
+        response: { status_code: 403 }
+      },
+      url: { path: request.path }
+    },
+    'Permission refused'
+  )
+
+  return Boom.forbidden()
 }

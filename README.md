@@ -48,7 +48,7 @@ Entry points:
 | Import                                        | Exports                                                                                                                                        |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@defra/lis-hubs-infra-access/authentication` | `createHubAuth`, `HUB_AUTH_STRATEGY`, `createSpokeAuth`, `SPOKE_AUTH_STRATEGY`, `createOidcClient`, `getHubJwt`, `issueHubJwt`, `verifyHubJwt` |
-| `@defra/lis-hubs-infra-access/authorization`  | `PERMISSIONS`, `hasPermission`, `demandPermission`, `resolveAuthorization`, `GLOBAL_CPH_SCOPE`, `AUTHORIZATION_VERSION`                        |
+| `@defra/lis-hubs-infra-access/authorization`  | `PERMISSIONS`, `hasPermission`, `demandPermission`, `refusePermission`, `resolveAuthorization`, `GLOBAL_CPH_SCOPE`, `AUTHORIZATION_VERSION`    |
 | `@defra/lis-hubs-infra-access`                | both of the above as `authentication` and `authorization` namespaces                                                                           |
 
 Prefer the subpath imports: they give plain named imports and simple mocks
@@ -242,6 +242,7 @@ those roles into permissions.
 - species permissions such as `lis-perm-cattle-read` apply across that species
 - app permissions such as `lis-perm-cattle-register-admin` apply to a specific species app
 - `status` and `home` resolve from the best permission found anywhere on the species
+- a refusal (from `demandPermission` or a spoke's access check, through `refusePermission`) is a 403 and is logged at warn with method, path, status and trace id
 - back-office permission management modules can be modeled with a `type` and unlocked by `lis-perm-user-read`, `lis-perm-user-write`, or `lis-perm-user-admin`
 
 ### Environment variables

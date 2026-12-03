@@ -314,6 +314,57 @@ describe('createSpokeAuth()', () => {
     expect(response.statusCode).toBe(403)
   })
 
+  test('logs a warning when the user lacks module access', async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    await server.inject({
+      url: '/page?email=a@b.com',
+      headers: {
+        ...serviceHeaders,
+        ...(await userHeaderFor({ sub: 'user-2', statements: [] }))
+      }
+    })
+
+    // Assert
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    expect(logger.warn).toHaveBeenCalledWith(
+      {
+        http: {
+          request: { method: 'get' },
+          response: { status_code: 403 }
+        },
+        url: { path: '/page' }
+      },
+      'Permission refused'
+    )
+  })
+
+  test('logs a warning when the spoke-wide authorize rule refuses', async () => {
+    // Arrange
+    const server = await createServer({ authorize: async () => false })
+
+    // Act
+    await server.inject({
+      url: '/page',
+      headers: { ...serviceHeaders, ...(await userHeaderFor(caseworker)) }
+    })
+
+    // Assert
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    expect(logger.warn).toHaveBeenCalledWith(
+      {
+        http: {
+          request: { method: 'get' },
+          response: { status_code: 403 }
+        },
+        url: { path: '/page' }
+      },
+      'Permission refused'
+    )
+  })
+
   test('returns 403 when authorize returns false', async () => {
     // Arrange
     const authorize = vi.fn(async () => false)
