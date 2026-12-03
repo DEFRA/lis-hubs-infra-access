@@ -282,7 +282,10 @@ describe('lis-hub-session scheme', () => {
   test('redirects a refused session to the not-authorised page on required and try routes without running authorize', async () => {
     // Arrange
     const authorize = vi.fn(() => true)
-    const server = await createServer({ authorize })
+    const server = await createServer({
+      authorize,
+      resolveAuthSession: async () => ({ denied: true })
+    })
     const refusedSession = { sub: 'user-1', refused: true }
 
     // Act
@@ -307,7 +310,9 @@ describe('lis-hub-session scheme', () => {
 
   test('renders the not-authorised view with sign out for a refused session', async () => {
     // Arrange
-    const server = await createServer()
+    const server = await createServer({
+      resolveAuthSession: async () => ({ denied: true })
+    })
     server.decorate('toolkit', 'view', function (template, context) {
       return this.response({ template, context })
     })
