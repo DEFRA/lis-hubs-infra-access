@@ -1,6 +1,7 @@
 /** @import { Module, ModuleAccess } from '../authorization/modules/module-access.js' */
 import Boom from '@hapi/boom'
 
+import { refusePermission } from '../authorization/permissions/guards.js'
 import { hydrateAuthorization } from '../authorization/permissions/hydrate.js'
 import {
   hasModuleAccess,
@@ -103,11 +104,11 @@ function createAccessCheck({ isPublic, moduleAccess, authorize }) {
     const { user } = request.auth.credentials
 
     if (!isPublic && !hasModuleAccess(user, moduleAccess)) {
-      return Boom.forbidden()
+      return refusePermission(request)
     }
 
     if (authorize && !(await authorize(user, request))) {
-      return Boom.forbidden()
+      return refusePermission(request)
     }
 
     return h.continue

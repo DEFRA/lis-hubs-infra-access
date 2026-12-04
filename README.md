@@ -48,7 +48,7 @@ Entry points:
 | Import                                        | Exports                                                                                                                                        |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@defra/lis-hubs-infra-access/authentication` | `createHubAuth`, `HUB_AUTH_STRATEGY`, `createSpokeAuth`, `SPOKE_AUTH_STRATEGY`, `createOidcClient`, `getHubJwt`, `issueHubJwt`, `verifyHubJwt` |
-| `@defra/lis-hubs-infra-access/authorization`  | `PERMISSIONS`, `hasPermission`, `demandPermission`, `resolveAuthorization`, `GLOBAL_CPH_SCOPE`, `AUTHORIZATION_VERSION`                        |
+| `@defra/lis-hubs-infra-access/authorization`  | `PERMISSIONS`, `hasPermission`, `demandPermission`, `refusePermission`, `resolveAuthorization`, `GLOBAL_CPH_SCOPE`, `AUTHORIZATION_VERSION`    |
 | `@defra/lis-hubs-infra-access`                | both of the above as `authentication` and `authorization` namespaces                                                                           |
 
 Prefer the subpath imports: they give plain named imports and simple mocks
@@ -194,9 +194,14 @@ and `/sso` routes before a JWT is minted. Either way no JWT is stored in the
 session (any existing one is cleared), so no spoke is reachable, and the user is
 redirected to `notAuthorisedPath`. A refused
 login is stored as a session flagged `refused`, and every later authenticated
-request, including the login route, is sent to `notAuthorisedPath` without
-re-running the hub's checks, until the user signs out through the normal
-`POST /signout` flow. The identity provider is not involved in the refusal, so no
+request, including the login route, is sent to `notAuthorisedPath` until the
+user signs out through the normal `POST /signout` flow or the session is
+readmitted. `resolveAuthSession` is also called on each request of a refused
+session, with `user` set to the stored session's identity fields and
+`accessToken` null; returning anything but `{ denied: true }` readmits the
+session (if `authorize` also passes): a hub JWT is issued and a `GET` is
+redirected to the same URL, anything else, and the `notAuthorisedPath` page
+itself, to `/`. The identity provider is not involved in the refusal, so no
 post-logout redirect URI is needed for it. `notAuthorisedPath` must be a hub
 path starting with `/`, and the old `accessDeniedPath` option is rejected.
 
@@ -237,6 +242,7 @@ those roles into permissions.
   but do not carry expanded permissions or holdings
 - apps rehydrate permissions locally from the versioned role definitions before
   evaluating `hasPermission` or `demandPermission`
+- a refusal (from `demandPermission` or a spoke's access check, through `refusePermission`) is a 403 and is logged at warn with method, path, status and trace id
 - CPH-scoped role assignments remain scoped when permissions are rehydrated
 - `lis-perm-front-office` and `lis-perm-back-office` gate access to the corresponding hub
 - species permissions such as `lis-perm-cattle-read` apply across that species

@@ -1,6 +1,17 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
-import { demandPermission } from '../../../src/authorization/permissions/guards.js'
+import {
+  demandPermission,
+  refusePermission
+} from '../../../src/authorization/permissions/guards.js'
+
+const { logger } = vi.hoisted(() => ({ logger: { warn: vi.fn() } }))
+
+vi.mock('@defra/lis-hubs-infra-core', () => ({ logger }))
+
+afterEach(() => {
+  vi.clearAllMocks()
+})
 
 function createToolkit() {
   return {
@@ -165,4 +176,94 @@ test('permission demand ignores the legacy request.app.hubAuth', () => {
   // Assert
   expect(result.isBoom).toBe(true)
   expect(result.output.statusCode).toBe(403)
+})
+
+test('refusePermission() returns a 403 Boom', () => {
+  // Arrange
+  const request = { method: 'get', path: '/cattle/10-081-1234' }
+
+  // Act
+  const result = refusePermission(request)
+
+  // Assert
+  expect(result.isBoom).toBe(true)
+  expect(result.output.statusCode).toBe(403)
+})
+
+test('refusePermission() logs a warning with the method, path and 403 status, and no query string', () => {
+  // Arrange
+  const request = {
+    method: 'get',
+    path: '/cattle/10-081-1234',
+    url: new URL('http://localhost/cattle/10-081-1234?email=a@b.com'),
+    query: { email: 'a@b.com' }
+  }
+
+  // Act
+  refusePermission(request)
+
+  // Assert
+  expect(logger.warn).toHaveBeenCalledTimes(1)
+  expect(logger.warn).toHaveBeenCalledWith(
+    {
+      http: {
+        request: { method: 'get' },
+        response: { status_code: 403 }
+      },
+      url: { path: '/cattle/10-081-1234' }
+    },
+    'Permission refused'
+  )
+  expect(JSON.stringify(logger.warn.mock.calls[0])).not.toContain('email')
+})
+
+test('demandPermission() logs a warning when it refuses', () => {
+  // Arrange
+  const h = createToolkit()
+  const request = {
+    method: 'post',
+    path: '/register',
+    auth: { credentials: { user: { statements: [] } } }
+  }
+
+  // Act
+  demandPermission({ permission: 'lis-perm-cattle-write' })(request, h)
+
+  // Assert
+  expect(logger.warn).toHaveBeenCalledTimes(1)
+  expect(logger.warn).toHaveBeenCalledWith(
+    expect.objectContaining({
+      http: expect.objectContaining({ response: { status_code: 403 } }),
+      url: { path: '/register' }
+    }),
+    'Permission refused'
+  )
+})
+
+test('demandPermission() logs nothing when it grants', () => {
+  // Arrange
+  const h = createToolkit()
+  const request = {
+    method: 'get',
+    path: '/register',
+    auth: {
+      credentials: {
+        user: {
+          statements: [
+            {
+              role: 'lis-role-caseworker',
+              cphs: '*',
+              permissions: ['lis-perm-cattle-read']
+            }
+          ]
+        }
+      }
+    }
+  }
+
+  // Act
+  demandPermission({ permission: 'lis-perm-cattle-read' })(request, h)
+
+  // Assert
+  expect(logger.warn).not.toHaveBeenCalled()
 })

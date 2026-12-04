@@ -15,7 +15,11 @@ import {
   allowSignOutFormAction,
   createSignOutRoutes
 } from './sign-out.js'
-import { getReturnUrlFromRequest, issueHubJwt } from './tokens/index.js'
+import {
+  getReturnUrlFromRequest,
+  issueHubJwt,
+  sanitizeReturnUrl
+} from './tokens/index.js'
 import { getAuthorizedSpecies } from '../authorization/modules/species.js'
 import { hydrateAuthorization } from '../authorization/permissions/hydrate.js'
 
@@ -76,7 +80,7 @@ function createIdpError(query) {
  * authorisation are kept apart: the user stays signed in to the hub, but no
  * spoke JWT is held in their session and they land on the not-authorised page, which offers
  * Sign out. A refused sign-in stores its session flagged `refused` so every
- * later request is sent to the same page without re-running the hub's checks.
+ * later request is sent to the same page until a re-check readmits it.
  *
  * @param {object} options
  * @param {string} options.notAuthorisedPath - Hub path the user lands on.
@@ -96,6 +100,61 @@ function createRefuseAccess({ notAuthorisedPath }) {
 
 function isRefusedSession(authSession) {
   return authSession?.refused === true
+}
+
+/**
+ * Builds the re-check run on each request of a refused session, so a user
+ * granted access after being refused (e.g. added to an allow-list) gets in
+ * without signing out and in. The stored identity is resolved again with no
+ * access token; if it is no longer denied and passes the hub-wide rule, the
+ * session is stored without `refused` and a hub JWT is issued. The CSRF token
+ * is kept: it is the same sign-in.
+ *
+ * @param {object} options
+ * @param {Function} options.resolveAuthSession - The hub's `resolveAuthSession`.
+ * @param {(authSession: object, request: object) => boolean | Promise<boolean>} options.isAuthorized - The hub-wide rule.
+ * @param {Function} options.getHubJwtConfig - Function that returns JWT configuration.
+ * @returns {(request: object) => Promise<boolean>} Resolves true when the session was readmitted.
+ */
+function createReadmitRefusedSession({
+  resolveAuthSession,
+  isAuthorized,
+  getHubJwtConfig
+}) {
+  return async function readmit(request) {
+    const storedSession = getHubAuthSession(request)
+
+    // Nothing stored to re-check, e.g. credentials injected in a test.
+    if (!storedSession) {
+      return false
+    }
+
+    const { refused, ...authSession } = storedSession
+    const authorization = await resolveAuthSession({
+      user: authSession,
+      authSession,
+      accessToken: null
+    })
+
+    if (authorization?.denied) {
+      return false
+    }
+
+    const enrichedAuthSession = { ...authSession, ...authorization }
+
+    if (!(await isAuthorized(enrichedAuthSession, request))) {
+      return false
+    }
+
+    setHubAuthSession(request, enrichedAuthSession)
+    setHubJwt(
+      request,
+      await issueHubJwt(enrichedAuthSession, getHubJwtConfig())
+    )
+    logger.info('Refused session readmitted without a new sign-in')
+
+    return true
+  }
 }
 
 function createLoginController({
@@ -348,6 +407,54 @@ function createHubSessionScheme({ loginPath, caller }) {
 }
 
 /**
+ * Builds the onPostAuth hook guarding every authenticated request. A refused
+ * session is re-checked first: if readmitted, a GET is redirected to the same
+ * URL (the not-authorised page and any other method to `/`); otherwise it is
+ * sent to the not-authorised page. Any other session gets the hub-wide rule.
+ *
+ * @param {object} options
+ * @param {string} options.landingPath - The not-authorised path.
+ * @param {Function} [options.authorize] - Optional hub-wide rule.
+ * @param {(request: object) => Promise<boolean>} options.readmit - Re-check for a refused session.
+ * @param {Function} options.refuseAccess - Shared hub-level refusal response.
+ * @returns {(request: object, h: object) => Promise<object|symbol>} The hook.
+ */
+function createHubAuthGuard({ landingPath, authorize, readmit, refuseAccess }) {
+  return async (request, h) => {
+    if (!request.auth.isAuthenticated) {
+      return h.continue
+    }
+
+    const { user, refused } = request.auth.credentials
+
+    if (refused) {
+      if (await readmit(request)) {
+        const target =
+          request.method === 'get' && request.path !== landingPath
+            ? sanitizeReturnUrl(`${request.path}${request.url.search}`)
+            : '/'
+
+        return h.redirect(target).takeover()
+      }
+
+      return request.path === landingPath
+        ? h.continue
+        : refuseAccess(request, h).takeover()
+    }
+
+    if (request.path === landingPath) {
+      return h.continue
+    }
+
+    if (authorize && !(await authorize(user, request))) {
+      return refuseAccess(request, h).takeover()
+    }
+
+    return h.continue
+  }
+}
+
+/**
  * Creates a Hapi plugin for hub authentication built on a Hapi auth scheme.
  *
  * Registers the login and `/sso` routes, `POST /signout`, which signs the user
@@ -376,7 +483,7 @@ function createHubSessionScheme({ loginPath, caller }) {
  * @param {string} [options.pluginName='auth'] - Name of the plugin.
  * @param {string} options.hubId - Registry id of this hub: 'front-office' or 'back-office'.
  * @param {Function} options.getHubJwtConfig - Function that returns JWT configuration.
- * @param {Function} options.resolveAuthSession - Function to resolve and enrich auth session with authorization data.
+ * @param {Function} options.resolveAuthSession - Function to resolve and enrich auth session with authorization data. Also called on each request of a refused session, with `user` set to the stored session's identity fields and `accessToken` null; returning anything but `{ denied: true }` readmits the session.
  * @param {Function} options.buildAuthorizationUrl - Function to build OIDC authorization URL.
  * @param {Function} options.completeAuthorizationCodeGrant - Function to complete OIDC authorization code flow.
  * @param {Function} options.buildLogoutUrl - Function to build logout URL.
@@ -435,6 +542,11 @@ export function createHubAuth({
     refuseAccess,
     isAuthorized
   })
+  const readmit = createReadmitRefusedSession({
+    resolveAuthSession: options.resolveAuthSession,
+    isAuthorized,
+    getHubJwtConfig: options.getHubJwtConfig
+  })
   const loginPath = options.loginRoutes[0].path
   const caller = `lis-hubs-${hubId}`
 
@@ -456,19 +568,10 @@ export function createHubAuth({
         register(server)
         allowSignOutFormAction(server)
 
-        server.ext('onPostAuth', async (request, h) => {
-          if (!request.auth.isAuthenticated || request.path === landingPath) {
-            return h.continue
-          }
-
-          const { user, refused } = request.auth.credentials
-
-          if (refused || (authorize && !(await authorize(user, request)))) {
-            return refuseAccess(request, h).takeover()
-          }
-
-          return h.continue
-        })
+        server.ext(
+          'onPostAuth',
+          createHubAuthGuard({ landingPath, authorize, readmit, refuseAccess })
+        )
       }
     }
   }
