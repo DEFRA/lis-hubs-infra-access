@@ -36,13 +36,13 @@
     "jose": "6.2.19"
   },
   "peerDependencies": {
-    "@defra/lis-hubs-infra-core": ">=0.31.0 <1.0.0",
-    "@defra/lis-hubs-infra-registry": ">=0.5.0 <1.0.0",
+    "@defra/lis-hubs-infra-core": ">=0.40.0 <1.0.0",
+    "@defra/lis-hubs-infra-registry": ">=0.17.0 <1.0.0",
     "@hapi/boom": "10.0.1"
   },
   "devDependencies": {
-    "@defra/lis-hubs-infra-core": "^0.38.2",
-    "@defra/lis-hubs-infra-registry": "^0.15.9",
+    "@defra/lis-hubs-infra-core": "^0.40.0",
+    "@defra/lis-hubs-infra-registry": "^0.17.0",
     "@defra/lis-infra-eslint-config": "^0.19.9",
     "@hapi/boom": "10.0.1",
     "@hapi/hapi": "21.4.14",

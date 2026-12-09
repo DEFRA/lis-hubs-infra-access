@@ -17,7 +17,7 @@ spokes (see [lis-hubs-infra-core](https://github.com/DEFRA/lis-hubs-infra-core))
 Used by:
 
 - hubs: [lis-hubs-front-office](https://github.com/DEFRA/lis-hubs-front-office), [lis-hubs-back-office](https://github.com/DEFRA/lis-hubs-back-office)
-- spokes: [lis-apps-cattle-home](https://github.com/DEFRA/lis-apps-cattle-home), [lis-apps-cattle-register](https://github.com/DEFRA/lis-apps-cattle-register), [lis-apps-cattle-move](https://github.com/DEFRA/lis-apps-cattle-move), [lis-apps-cattle-death](https://github.com/DEFRA/lis-apps-cattle-death), [lis-apps-sheep-home](https://github.com/DEFRA/lis-apps-sheep-home)
+- spokes: [lis-apps-cattle-home](https://github.com/DEFRA/lis-apps-cattle-home), [lis-apps-cattle-register](https://github.com/DEFRA/lis-apps-cattle-register), [lis-apps-cattle-move](https://github.com/DEFRA/lis-apps-cattle-move), [lis-apps-cattle-death](https://github.com/DEFRA/lis-apps-cattle-death)
 - packages: [lis-infra-ui-services](https://github.com/DEFRA/lis-infra-ui-services)
 
 ## Installation
@@ -73,7 +73,7 @@ await server.register(
     basePath,
     secret,
     audience,
-    moduleAccess,
+    permission: PERMISSIONS.cattleHomeRead, // or { any: [...] } or { all: [...] }
     authorize: async (user, request) => true // optional
   })
 )
@@ -91,9 +91,7 @@ Registers the `lis-spoke` scheme as the default strategy. A request:
 3. then gets `credentials: { user, caller }`, where `caller` is the hub's
    service name.
 
-Authenticated requests are then checked against `moduleAccess` (non-public
-spokes) and the optional `authorize` predicate; failing either gives a 403.
-The factory throws for an unknown `spokeId` or an invalid `moduleAccess`.
+Authenticated requests are then checked against `permission` (non-public spokes): a permission string, `{ any: [...] }` or `{ all: [...] }`, matched exactly against the permissions the user holds on any holding, with no species, scope or level ranking. Then the optional `authorize` predicate runs. Failing either gives a 403. The factory throws for an unknown `spokeId`, a registry entry with no `serviceName`, an invalid `permission`, or the removed `moduleAccess` option.
 
 The hub proxy sets the `x-lis-jwt-assertion` header on proxied requests; spokes
 never see the hub JWT as a cookie, and a JWT sent as a cookie is ignored.
@@ -105,7 +103,7 @@ proxy in `@defra/lis-hubs-infra-core`. It must:
 
 - be an RS256 JWT signed by a key from `CDP_JWT_JWKS_URI`, issued by
   `CDP_JWT_ISSUER`, with an `exp` claim
-- have the audience `lis-apps-<spokeId>`
+- have the spoke's `serviceName` from the registry as its audience
 - name the caller as `lis-hubs-front-office` or `lis-hubs-back-office` in the
   `https://sts.amazonaws.com/` claim's `principal_tags.ServiceName`
 
@@ -258,6 +256,10 @@ those roles into permissions.
 | ------------------ | ------------------------------------------------------------ |
 | `CDP_JWT_ISSUER`   | Expected issuer of service tokens                            |
 | `CDP_JWT_JWKS_URI` | Where to fetch the keys that verify service token signatures |
+
+## Building a spoke
+
+A working spoke that uses this package is in [lis-dev](https://github.com/DEFRA/lis-dev) at `templates/unicorn-home`; its README lists each shared pattern with the file that shows it. Create a new spoke from it with `.bin/new-spoke` in lis-dev.
 
 ## Prerequisites
 
