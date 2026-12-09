@@ -1,12 +1,12 @@
-/** @import { Module, ModuleAccess } from '../authorization/modules/module-access.js' */
+/** @import { PermissionRequirement } from '../authorization/permissions/requirement.js' */
 import Boom from '@hapi/boom'
 
 import { refusePermission } from '../authorization/permissions/guards.js'
 import { hydrateAuthorization } from '../authorization/permissions/hydrate.js'
 import {
-  hasModuleAccess,
-  normalizeModuleAccess
-} from '../authorization/modules/module-access.js'
+  meetsPermissionRequirement,
+  parsePermissionRequirement
+} from '../authorization/permissions/requirement.js'
 import { logInvalidServiceToken, logMissingServiceToken } from './logging.js'
 import { createServiceTokenVerifier } from './service-token/verifier.js'
 import { getSpokeAccessMode, getSpokeById } from './tokens/access-mode.js'
@@ -31,10 +31,8 @@ function rejectService(h) {
     .takeover()
 }
 
-function createCallerVerifier(spokeId) {
-  const verifier = createServiceTokenVerifier({
-    audience: `lis-apps-${spokeId}`
-  })
+function createCallerVerifier(audience) {
+  const verifier = createServiceTokenVerifier({ audience })
 
   return async (request) => {
     const token = getAuthorizationBearerToken(request)
@@ -95,7 +93,7 @@ function createAuthenticate({
   }
 }
 
-function createAccessCheck({ isPublic, moduleAccess, authorize }) {
+function createAccessCheck({ isPublic, requirement, authorize }) {
   return async (request, h) => {
     if (!request.auth.isAuthenticated) {
       return h.continue
@@ -103,7 +101,7 @@ function createAccessCheck({ isPublic, moduleAccess, authorize }) {
 
     const { user } = request.auth.credentials
 
-    if (!isPublic && !hasModuleAccess(user, moduleAccess)) {
+    if (!isPublic && !meetsPermissionRequirement(user, requirement)) {
       return refusePermission(request)
     }
 
@@ -123,13 +121,14 @@ function createAccessCheck({ isPublic, moduleAccess, authorize }) {
  * users with `auth: { mode: 'try' }` or `auth: { mode: 'optional' }`.
  *
  * @param {object} options
- * @param {string} options.spokeId - Registry id of this spoke; the service token audience is `lis-apps-<spokeId>`.
+ * @param {string} options.spokeId - Registry id of this spoke; the service token audience is the entry's serviceName.
  * @param {string[]} options.hubOrigins - Accepted hub JWT issuers; the first is the default login origin.
  * @param {number} options.port - Spoke port, used to build the login return URL.
  * @param {string} [options.basePath] - Spoke base path, used to build the login return URL.
  * @param {string} options.secret - Hub JWT signing secret.
  * @param {string} options.audience - Hub JWT audience.
- * @param {ModuleAccess|Module} options.moduleAccess - Module access requirements or module object.
+ * @param {PermissionRequirement} options.permission - The permission a signed-in user must hold, on any holding, to reach the spoke.
+ * @param {undefined} [options.moduleAccess] - Removed; passing it throws, naming `permission`.
  * @param {(user: object | null, request: object) => boolean | Promise<boolean>} [options.authorize] - Optional spoke-wide rule; `false` gives a 403.
  * @returns {{ plugin: { name: string, register: Function } }}
  */
@@ -140,6 +139,7 @@ export function createSpokeAuth({
   basePath,
   secret,
   audience,
+  permission,
   moduleAccess,
   authorize
 }) {
@@ -149,15 +149,21 @@ export function createSpokeAuth({
     throw new Error(`Unable to resolve spoke configuration for ${spokeId}`)
   }
 
-  const resolvedModuleAccess = normalizeModuleAccess(moduleAccess)
-
-  if (!resolvedModuleAccess) {
-    throw new Error('Unable to resolve module access configuration')
+  if (typeof spoke.serviceName !== 'string' || !spoke.serviceName) {
+    throw new Error(`Spoke ${spokeId} has no serviceName in the registry`)
   }
+
+  if (moduleAccess !== undefined) {
+    throw new Error(
+      'createSpokeAuth no longer takes moduleAccess: pass permission, a permission string, { any: [...] } or { all: [...] }'
+    )
+  }
+
+  const requirement = parsePermissionRequirement(permission)
 
   const isPublic = getSpokeAccessMode(spoke) === 'public'
   const authenticate = createAuthenticate({
-    verifyCaller: createCallerVerifier(spokeId),
+    verifyCaller: createCallerVerifier(spoke.serviceName),
     isPublic,
     hubOrigins,
     port,
@@ -167,7 +173,7 @@ export function createSpokeAuth({
   })
   const accessCheck = createAccessCheck({
     isPublic,
-    moduleAccess: resolvedModuleAccess,
+    requirement,
     authorize
   })
 

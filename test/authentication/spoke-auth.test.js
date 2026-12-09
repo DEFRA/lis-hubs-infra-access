@@ -26,13 +26,20 @@ vi.mock(
   async (importOriginal) => {
     const actual = await importOriginal()
 
-    return { ...actual, getSpokeAccessMode: vi.fn(actual.getSpokeAccessMode) }
+    return {
+      ...actual,
+      getSpokeAccessMode: vi.fn(actual.getSpokeAccessMode),
+      getSpokeById: vi.fn(actual.getSpokeById)
+    }
   }
 )
 
 import { createServiceTokenVerifier } from '../../src/authentication/service-token/verifier.js'
 import { createSpokeAuth } from '../../src/authentication/spoke-auth.js'
-import { getSpokeAccessMode } from '../../src/authentication/tokens/access-mode.js'
+import {
+  getSpokeAccessMode,
+  getSpokeById
+} from '../../src/authentication/tokens/access-mode.js'
 import { issueHubJwt } from '../../src/authentication/tokens/jwt.js'
 
 const hubOrigin = 'http://localhost:3000'
@@ -43,9 +50,13 @@ const jwtConfig = {
   ttlSeconds: 3600
 }
 const serviceHeaders = { authorization: 'Bearer valid-service-token' }
-const caseworker = {
+const keeper = {
   sub: 'user-1',
-  statements: [{ role: 'lis-role-caseworker', cphs: '*' }]
+  statements: [{ role: 'lis-role-keeper', cphs: ['10/081/1234'] }]
+}
+const cattleReader = {
+  sub: 'user-2',
+  statements: [{ role: 'lis-role-cattle-read', cphs: ['10/081/1234'] }]
 }
 
 function createOptions(overrides = {}) {
@@ -57,7 +68,7 @@ function createOptions(overrides = {}) {
     basePath: '/cattle',
     secret: jwtConfig.secret,
     audience: jwtConfig.audience,
-    moduleAccess: { species: 'cattle', scope: 'species', minLevel: 'read' },
+    permission: 'lis-perm-cattle-home-read',
     ...overrides
   }
 }
@@ -144,7 +155,7 @@ describe('createSpokeAuth()', () => {
       // Act
       const response = await server.inject({
         url,
-        headers: await userHeaderFor(caseworker)
+        headers: await userHeaderFor(keeper)
       })
 
       // Assert
@@ -216,7 +227,7 @@ describe('createSpokeAuth()', () => {
   test('ignores a hub JWT sent as a cookie', async () => {
     // Arrange
     const server = await createServer()
-    const token = await issueHubJwt(caseworker, jwtConfig)
+    const token = await issueHubJwt(keeper, jwtConfig)
 
     // Act
     const response = await server.inject({
@@ -238,7 +249,7 @@ describe('createSpokeAuth()', () => {
       url: '/maybe',
       headers: {
         authorization: 'Bearer forged',
-        ...(await userHeaderFor(caseworker))
+        ...(await userHeaderFor(keeper))
       }
     })
 
@@ -283,7 +294,7 @@ describe('createSpokeAuth()', () => {
     // Act
     const response = await server.inject({
       url: '/page',
-      headers: { ...serviceHeaders, ...(await userHeaderFor(caseworker)) }
+      headers: { ...serviceHeaders, ...(await userHeaderFor(keeper)) }
     })
 
     // Assert
@@ -297,7 +308,7 @@ describe('createSpokeAuth()', () => {
     expect(response.result.hasLegacyFields).toBe(false)
   })
 
-  test('returns 403 when the user lacks module access', async () => {
+  test('returns 403 when the user lacks the permission', async () => {
     // Arrange
     const server = await createServer()
 
@@ -306,7 +317,7 @@ describe('createSpokeAuth()', () => {
       url: '/page',
       headers: {
         ...serviceHeaders,
-        ...(await userHeaderFor({ sub: 'user-2', statements: [] }))
+        ...(await userHeaderFor(cattleReader))
       }
     })
 
@@ -314,7 +325,7 @@ describe('createSpokeAuth()', () => {
     expect(response.statusCode).toBe(403)
   })
 
-  test('logs a warning when the user lacks module access', async () => {
+  test('logs a warning when the user lacks the permission', async () => {
     // Arrange
     const server = await createServer()
 
@@ -323,7 +334,7 @@ describe('createSpokeAuth()', () => {
       url: '/page?email=a@b.com',
       headers: {
         ...serviceHeaders,
-        ...(await userHeaderFor({ sub: 'user-2', statements: [] }))
+        ...(await userHeaderFor(cattleReader))
       }
     })
 
@@ -348,7 +359,7 @@ describe('createSpokeAuth()', () => {
     // Act
     await server.inject({
       url: '/page',
-      headers: { ...serviceHeaders, ...(await userHeaderFor(caseworker)) }
+      headers: { ...serviceHeaders, ...(await userHeaderFor(keeper)) }
     })
 
     // Assert
@@ -373,7 +384,7 @@ describe('createSpokeAuth()', () => {
     // Act
     const response = await server.inject({
       url: '/page',
-      headers: { ...serviceHeaders, ...(await userHeaderFor(caseworker)) }
+      headers: { ...serviceHeaders, ...(await userHeaderFor(keeper)) }
     })
 
     // Assert
@@ -391,7 +402,7 @@ describe('createSpokeAuth()', () => {
     // Act
     const response = await server.inject({
       url: '/page',
-      headers: { ...serviceHeaders, ...(await userHeaderFor(caseworker)) }
+      headers: { ...serviceHeaders, ...(await userHeaderFor(keeper)) }
     })
 
     // Assert
@@ -426,7 +437,11 @@ describe('createSpokeAuth()', () => {
         credentials: {
           user: {
             statements: [
-              { role: 'test', cphs: '*', permissions: ['lis-perm-cattle-read'] }
+              {
+                role: 'test',
+                cphs: '*',
+                permissions: ['lis-perm-cattle-home-read']
+              }
             ]
           },
           caller: 'lis-hubs-back-office'
@@ -466,9 +481,35 @@ describe('createSpokeAuth()', () => {
     ).toThrow(/Unable to resolve spoke configuration for unknown/)
   })
 
-  test('rejects an invalid module access configuration', () => {
-    expect(() => createSpokeAuth(createOptions({ moduleAccess: {} }))).toThrow(
-      /Unable to resolve module access configuration/
+  test('rejects a spoke whose registry entry has no serviceName', () => {
+    // Arrange
+    vi.mocked(getSpokeById).mockReturnValueOnce({ id: 'cattle-home' })
+
+    // Act / Assert
+    expect(() => createSpokeAuth(createOptions())).toThrow(
+      'Spoke cattle-home has no serviceName in the registry'
     )
+  })
+
+  test('throws when moduleAccess is passed, naming permission', () => {
+    expect(() =>
+      createSpokeAuth(
+        createOptions({
+          moduleAccess: {
+            species: 'cattle',
+            scope: 'species',
+            minLevel: 'read'
+          }
+        })
+      )
+    ).toThrow(
+      'createSpokeAuth no longer takes moduleAccess: pass permission, a permission string, { any: [...] } or { all: [...] }'
+    )
+  })
+
+  test('rejects an invalid permission', () => {
+    expect(() =>
+      createSpokeAuth(createOptions({ permission: { any: [] } }))
+    ).toThrow(/^Invalid spoke permission/)
   })
 })
