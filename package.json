@@ -43,7 +43,7 @@
   "devDependencies": {
     "@defra/lis-hubs-infra-core": "^0.40.0",
     "@defra/lis-hubs-infra-registry": "^0.17.0",
-    "@defra/lis-infra-eslint-config": "^0.19.9",
+    "@defra/lis-infra-eslint-config": "^0.21.0",
     "@hapi/boom": "10.0.1",
     "@hapi/hapi": "21.4.14",
     "@vitest/coverage-istanbul": "^5.1.1",
