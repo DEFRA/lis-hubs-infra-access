@@ -1,8 +1,9 @@
 import Hapi from '@hapi/hapi'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-const { logger, verify } = vi.hoisted(() => ({
+const { logger, setRequestContext, verify } = vi.hoisted(() => ({
   logger: { warn: vi.fn() },
+  setRequestContext: vi.fn(),
   verify: vi.fn(async (token) => {
     if (token !== 'valid-service-token') {
       throw new Error('signature verification failed')
@@ -14,6 +15,7 @@ const { logger, verify } = vi.hoisted(() => ({
 
 vi.mock('@defra/lis-hubs-infra-core', () => ({
   logger,
+  requestContext: { set: setRequestContext },
   JWT_ASSERTION_HEADER: 'x-lis-jwt-assertion'
 }))
 
@@ -473,6 +475,104 @@ describe('createSpokeAuth()', () => {
       caller: 'lis-hubs-front-office'
     })
     expect(withoutToken.statusCode).toBe(401)
+  })
+
+  test('stores the verified user token in the request context', async () => {
+    // Arrange
+    const server = await createServer()
+    const headers = await userHeaderFor(keeper)
+
+    // Act
+    const response = await server.inject({
+      url: '/page',
+      headers: { ...serviceHeaders, ...headers }
+    })
+
+    // Assert
+    expect(response.statusCode).toBe(200)
+    expect(setRequestContext).toHaveBeenCalledExactlyOnceWith(
+      'user_token',
+      headers['x-lis-jwt-assertion']
+    )
+  })
+
+  test.each([
+    ['required', '/page'],
+    ['try', '/maybe']
+  ])(
+    'stores nothing when the user token header is invalid on a %s route',
+    async (_mode, url) => {
+      // Arrange
+      const server = await createServer()
+
+      // Act
+      await server.inject({
+        url,
+        headers: { ...serviceHeaders, 'x-lis-jwt-assertion': 'not-a-jwt' }
+      })
+
+      // Assert
+      expect(setRequestContext).not.toHaveBeenCalled()
+    }
+  )
+
+  test('stores nothing when there is no user token', async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    await server.inject({ url: '/maybe', headers: serviceHeaders })
+
+    // Assert
+    expect(setRequestContext).not.toHaveBeenCalled()
+  })
+
+  test('stores nothing for a signed-out user on a public spoke', async () => {
+    // Arrange
+    vi.mocked(getSpokeAccessMode).mockReturnValueOnce('public')
+    const server = await createServer()
+
+    // Act
+    const response = await server.inject({
+      url: '/page',
+      headers: serviceHeaders
+    })
+
+    // Assert
+    expect(response.statusCode).toBe(200)
+    expect(setRequestContext).not.toHaveBeenCalled()
+  })
+
+  test('stores nothing when the service token is rejected', async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    await server.inject({
+      url: '/page',
+      headers: {
+        authorization: 'Bearer forged',
+        ...(await userHeaderFor(keeper))
+      }
+    })
+
+    // Assert
+    expect(setRequestContext).not.toHaveBeenCalled()
+  })
+
+  test('stores nothing for a hub JWT sent as a cookie', async () => {
+    // Arrange
+    const server = await createServer()
+    const token = await issueHubJwt(keeper, jwtConfig)
+
+    // Act
+    await server.inject({
+      url: '/maybe',
+      headers: { ...serviceHeaders, cookie: `livestock_hub_jwt=${token}` }
+    })
+
+    // Assert
+    expect(setRequestContext).not.toHaveBeenCalled()
   })
 
   test('rejects an unknown spoke', () => {

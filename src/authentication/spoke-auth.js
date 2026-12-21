@@ -1,5 +1,9 @@
 /** @import { PermissionRequirement } from '../authorization/permissions/requirement.js' */
 import Boom from '@hapi/boom'
+import {
+  JWT_ASSERTION_HEADER,
+  requestContext
+} from '@defra/lis-hubs-infra-core'
 
 import { refusePermission } from '../authorization/permissions/guards.js'
 import { hydrateAuthorization } from '../authorization/permissions/hydrate.js'
@@ -19,6 +23,7 @@ import {
   buildMicrositeReturnUrl,
   resolveHubOrigin
 } from './tokens/urls.js'
+import { USER_TOKEN } from './user-token.js'
 
 export const SPOKE_AUTH_STRATEGY = 'lis-spoke'
 
@@ -87,6 +92,10 @@ function createAuthenticate({
       return h.unauthenticated(Boom.unauthorized(null, SPOKE_AUTH_STRATEGY))
     }
 
+    if (payload) {
+      requestContext.set(USER_TOKEN, request.headers[JWT_ASSERTION_HEADER])
+    }
+
     const user = payload ? hydrateAuthorization(payload) : null
 
     return h.authenticated({ credentials: { user, caller } })
@@ -119,6 +128,9 @@ function createAccessCheck({ isPublic, requirement, authorize }) {
  * service token (`Authorization: Bearer`) and, unless the spoke is public, a
  * valid hub JWT in the `x-lis-jwt-assertion` header set by the hub proxy. Routes opt out with `auth: false`, or accept signed-out
  * users with `auth: { mode: 'try' }` or `auth: { mode: 'optional' }`.
+ *
+ * The verified hub JWT is kept in the infra-core request context (requestContext.get('user_token')), so register
+ * requestContext.plugin on the server.
  *
  * @param {object} options
  * @param {string} options.spokeId - Registry id of this spoke; the service token audience is the entry's serviceName.

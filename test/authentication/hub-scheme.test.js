@@ -1,11 +1,15 @@
 import Hapi from '@hapi/hapi'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-const { logger } = vi.hoisted(() => ({
-  logger: { error: vi.fn(), warn: vi.fn() }
+const { logger, setRequestContext } = vi.hoisted(() => ({
+  logger: { error: vi.fn(), warn: vi.fn() },
+  setRequestContext: vi.fn()
 }))
 
-vi.mock('@defra/lis-hubs-infra-core', () => ({ logger }))
+vi.mock('@defra/lis-hubs-infra-core', () => ({
+  logger,
+  requestContext: { set: setRequestContext }
+}))
 
 import { createHubAuth } from '../../src/authentication/hub-auth.js'
 
@@ -24,7 +28,9 @@ async function createServer(overrides = {}) {
       session
         ? [
             ['hub-auth-session', JSON.parse(session)],
-            ['hub-jwt', 'previously-issued-jwt']
+            ...(request.headers['x-test-no-jwt'] === '1'
+              ? []
+              : [['hub-jwt', 'previously-issued-jwt']])
           ]
         : []
     )
@@ -427,6 +433,82 @@ describe('lis-hub-session scheme', () => {
     expect(signoutResponse.statusCode).toBe(302)
     expect(signoutResponse.headers.location).toBe('/signout')
     expect(authorize).not.toHaveBeenCalled()
+  })
+
+  test("stores the session's hub JWT in the request context for a signed-in user", async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    const response = await server.inject({
+      url: '/page',
+      headers: sessionHeaders()
+    })
+
+    // Assert
+    expect(response.statusCode).toBe(200)
+    expect(setRequestContext).toHaveBeenCalledTimes(1)
+    expect(setRequestContext).toHaveBeenCalledWith(
+      'user_token',
+      'previously-issued-jwt'
+    )
+  })
+
+  test.each(['/page', '/', '/optional'])(
+    'stores nothing for a signed-out visitor (%s)',
+    async (url) => {
+      // Arrange
+      const server = await createServer()
+
+      // Act
+      await server.inject({ url })
+
+      // Assert
+      expect(setRequestContext).not.toHaveBeenCalled()
+    }
+  )
+
+  test('stores nothing for a refused session', async () => {
+    // Arrange
+    const server = await createServer({
+      resolveAuthSession: async () => ({ denied: true })
+    })
+
+    // Act
+    const response = await server.inject({
+      url: '/page',
+      headers: sessionHeaders({ sub: 'user-1', refused: true })
+    })
+
+    // Assert
+    expect(response.statusCode).toBe(302)
+    expect(setRequestContext).not.toHaveBeenCalled()
+  })
+
+  test('stores nothing when the session holds no hub JWT', async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    const response = await server.inject({
+      url: '/page',
+      headers: { ...sessionHeaders(), 'x-test-no-jwt': '1' }
+    })
+
+    // Assert
+    expect(response.statusCode).toBe(200)
+    expect(setRequestContext).not.toHaveBeenCalled()
+  })
+
+  test('stores nothing on auth: false routes', async () => {
+    // Arrange
+    const server = await createServer()
+
+    // Act
+    await server.inject({ url: '/auth/logout', headers: sessionHeaders() })
+
+    // Assert
+    expect(setRequestContext).not.toHaveBeenCalled()
   })
 
   test('the plugin lifecycle routes have auth: false and the not-authorised route tries auth', async () => {
