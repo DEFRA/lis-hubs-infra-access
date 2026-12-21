@@ -4,7 +4,10 @@ const { logger } = vi.hoisted(() => ({
   logger: { error: vi.fn(), warn: vi.fn() }
 }))
 
-vi.mock('@defra/lis-hubs-infra-core', () => ({ logger }))
+vi.mock('@defra/lis-hubs-infra-core', () => ({
+  logger,
+  requestContext: { set: vi.fn() }
+}))
 
 import { createHubAuth } from '../../src/authentication/hub-auth.js'
 import { verifyHubJwt } from '../../src/authentication/tokens/jwt.js'

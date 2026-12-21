@@ -10,7 +10,10 @@ const { logger } = vi.hoisted(() => ({
   }
 }))
 
-vi.mock('@defra/lis-hubs-infra-core', () => ({ logger }))
+vi.mock('@defra/lis-hubs-infra-core', () => ({
+  logger,
+  requestContext: { set: vi.fn() }
+}))
 
 import {
   createHubAuth,

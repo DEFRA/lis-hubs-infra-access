@@ -1,11 +1,12 @@
 import Boom from '@hapi/boom'
-import { logger } from '@defra/lis-hubs-infra-core'
+import { logger, requestContext } from '@defra/lis-hubs-infra-core'
 import { HUBS } from '@defra/lis-hubs-infra-registry'
 
 import {
   clearCsrfToken,
   clearHubJwt,
   getHubAuthSession,
+  getHubJwt,
   setHubAuthSession,
   setHubJwt
 } from './session.js'
@@ -20,6 +21,7 @@ import {
   issueHubJwt,
   sanitizeReturnUrl
 } from './tokens/index.js'
+import { USER_TOKEN } from './user-token.js'
 import { getAuthorizedSpecies } from '../authorization/modules/species.js'
 import { hydrateAuthorization } from '../authorization/permissions/hydrate.js'
 
@@ -381,6 +383,15 @@ function createHubSessionScheme({ loginPath, caller }) {
       const authSession = getHubAuthSession(request)
 
       if (authSession) {
+        const hubJwt = getHubJwt(request)
+        if (
+          !isRefusedSession(authSession) &&
+          typeof hubJwt === 'string' &&
+          hubJwt
+        ) {
+          requestContext.set(USER_TOKEN, hubJwt)
+        }
+
         const user = hydrateAuthorization(authSession)
 
         return h.authenticated({
@@ -472,7 +483,10 @@ function createHubAuthGuard({ landingPath, authorize, readmit, refuseAccess }) {
  *
  * The hub JWT minted at sign-in is held in the hub's yar session (read it with
  * `getHubJwt`), so the browser only carries the session cookie; the hub's
- * proxy sends it to spokes in the `x-lis-jwt-assertion` header.
+ * proxy sends it to spokes in the `x-lis-jwt-assertion` header. On each
+ * authenticated request it is also put in the infra-core request context
+ * (`requestContext.get('user_token')`), so register `requestContext.plugin` on the
+ * server.
  *
  * `POST /signout` relies on the hub registering `csrfPlugin` from
  * `@defra/lis-infra-ui-services/csrf` with `{ tokenSource: 'session' }`,

@@ -98,6 +98,10 @@ never see the hub JWT as a cookie, and a JWT sent as a cookie is ignored.
 The header is only trusted because the service token check runs first, so
 `createSpokeAuth` takes no cookie options.
 
+The verified hub JWT is kept in the infra-core request context
+(`requestContext.get('user_token')`), so register `requestContext.plugin` on the
+server.
+
 The service token is an AWS STS web identity token, attached by the hub's
 proxy in `@defra/lis-hubs-infra-core`. It must:
 
@@ -146,6 +150,8 @@ The hub JWT minted at sign-in is kept in the hub's yar session, not in a
 browser cookie, so the browser holds only the session cookie. `getHubJwt(request)`
 returns it (or `null`), and the hub's proxy injects it on proxied spoke
 requests in the `x-lis-jwt-assertion` header (`JWT_ASSERTION_HEADER` from `@defra/lis-hubs-infra-core`).
+On each authenticated request it is also put in the infra-core request context
+(`requestContext.get('user_token')`), so register `requestContext.plugin` on the server.
 Signing out resets the session, which drops the JWT with it.
 
 The header Sign out (and the not-authorised page's) is a link to `GET /signout`,
