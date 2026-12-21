@@ -36,12 +36,12 @@
     "jose": "6.3.1"
   },
   "peerDependencies": {
-    "@defra/lis-hubs-infra-core": ">=0.40.0 <1.0.0",
+    "@defra/lis-hubs-infra-core": ">=0.42.0 <1.0.0",
     "@defra/lis-hubs-infra-registry": ">=0.17.0 <1.0.0",
     "@hapi/boom": "10.0.1"
   },
   "devDependencies": {
-    "@defra/lis-hubs-infra-core": "^0.40.2",
+    "@defra/lis-hubs-infra-core": "^0.42.0",
     "@defra/lis-hubs-infra-registry": "^0.17.3",
     "@defra/lis-infra-eslint-config": "^0.21.2",
     "@hapi/boom": "10.0.1",
