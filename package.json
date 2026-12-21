@@ -42,8 +42,8 @@
   },
   "devDependencies": {
     "@defra/lis-hubs-infra-core": "^0.42.0",
-    "@defra/lis-hubs-infra-registry": "^0.17.3",
-    "@defra/lis-infra-eslint-config": "^0.21.2",
+    "@defra/lis-hubs-infra-registry": "^0.18.0",
+    "@defra/lis-infra-eslint-config": "^0.22.0",
     "@hapi/boom": "10.0.1",
     "@hapi/hapi": "21.4.14",
     "@vitest/coverage-v8": "^5.1.2",
